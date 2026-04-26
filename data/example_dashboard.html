@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>设备 Near-Miss 监控看板</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background: #f0f4f8;
+            color: #333;
+            padding: 20px;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #0055a5 0%, #0077cc 100%);
+            color: white;
+            padding: 24px 30px;
+            border-radius: 12px;
+            margin-bottom: 24px;
+            box-shadow: 0 4px 12px rgba(0, 85, 165, 0.3);
+        }
+
+        .header h1 {
+            font-size: 24px;
+            font-weight: 600;
+            margin-bottom: 8px;
+        }
+
+        .header .subtitle {
+            font-size: 14px;
+            opacity: 0.9;
+        }
+
+        .cards-container {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+
+        .card {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+        }
+
+        .card-title {
+            font-size: 13px;
+            color: #666;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 8px;
+        }
+
+        .card-value {
+            font-size: 32px;
+            font-weight: 700;
+            color: #0055a5;
+        }
+
+        .card-value.critical { color: #dc3545; }
+        .card-value.warning { color: #fd7e14; }
+        .card-value.info { color: #17a2b8; }
+
+        .card-sub {
+            font-size: 12px;
+            color: #888;
+            margin-top: 4px;
+        }
+
+        .main-content {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 24px;
+            margin-bottom: 24px;
+        }
+
+        @media (max-width: 1024px) {
+            .main-content {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .panel {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+        }
+
+        .panel-title {
+            font-size: 16px;
+            font-weight: 600;
+            color: #333;
+            margin-bottom: 16px;
+            padding-bottom: 10px;
+            border-bottom: 2px solid #e9ecef;
+        }
+
+        .chart-container {
+            position: relative;
+            height: 280px;
+        }
+
+        .timeline {
+            max-height: 350px;
+            overflow-y: auto;
+        }
+
+        .timeline-item {
+            display: flex;
+            align-items: flex-start;
+            padding: 12px 0;
+            border-bottom: 1px solid #f0f0f0;
+        }
+
+        .timeline-item:last-child {
+            border-bottom: none;
+        }
+
+        .timeline-severity {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            margin-top: 6px;
+            margin-right: 12px;
+            flex-shrink: 0;
+        }
+
+        .timeline-severity.CRITICAL { background: #dc3545; box-shadow: 0 0 6px rgba(220, 53, 69, 0.5); }
+        .timeline-severity.WARNING { background: #fd7e14; box-shadow: 0 0 6px rgba(253, 126, 20, 0.5); }
+        .timeline-severity.INFO { background: #17a2b8; box-shadow: 0 0 6px rgba(23, 162, 184, 0.5); }
+
+        .timeline-content {
+            flex: 1;
+        }
+
+        .timeline-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 4px;
+        }
+
+        .timeline-device {
+            font-weight: 600;
+            color: #333;
+            font-size: 14px;
+        }
+
+        .timeline-time {
+            font-size: 12px;
+            color: #999;
+        }
+
+        .timeline-desc {
+            font-size: 13px;
+            color: #666;
+            line-height: 1.4;
+        }
+
+        .timeline-type {
+            display: inline-block;
+            font-size: 11px;
+            padding: 2px 8px;
+            background: #e9ecef;
+            border-radius: 10px;
+            color: #666;
+            margin-top: 4px;
+        }
+
+        .risk-ranking {
+            list-style: none;
+        }
+
+        .risk-item {
+            display: flex;
+            align-items: center;
+            padding: 10px 0;
+            border-bottom: 1px solid #f0f0f0;
+        }
+
+        .risk-item:last-child {
+            border-bottom: none;
+        }
+
+        .risk-rank {
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 14px;
+            margin-right: 12px;
+            flex-shrink: 0;
+        }
+
+        .risk-rank.rank-1 { background: #dc3545; color: white; }
+        .risk-rank.rank-2 { background: #fd7e14; color: white; }
+        .risk-rank.rank-3 { background: #ffc107; color: #333; }
+        .risk-rank.rank-other { background: #e9ecef; color: #666; }
+
+        .risk-info {
+            flex: 1;
+        }
+
+        .risk-device {
+            font-weight: 600;
+            font-size: 14px;
+            color: #333;
+        }
+
+        .risk-type {
+            font-size: 12px;
+            color: #888;
+            margin-top: 2px;
+        }
+
+        .risk-score {
+            font-weight: 700;
+            font-size: 18px;
+            color: #dc3545;
+        }
+
+        .footer {
+            text-align: center;
+            padding: 16px;
+            color: #888;
+            font-size: 12px;
+        }
+
+        .severity-legend {
+            display: flex;
+            justify-content: center;
+            gap: 24px;
+            margin-top: 12px;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            font-size: 13px;
+            color: #666;
+        }
+
+        .legend-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            margin-right: 6px;
+        }
+
+        .legend-dot.critical { background: #dc3545; }
+        .legend-dot.warning { background: #fd7e14; }
+        .legend-dot.info { background: #17a2b8; }
+
+        .empty-state {
+            text-align: center;
+            padding: 40px;
+            color: #888;
+        }
+
+        .empty-state-icon {
+            font-size: 48px;
+            margin-bottom: 12px;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>设备 Near-Miss 监控看板</h1>
+        <div class="subtitle">生成时间: 2026-04-26 17:54:35</div>
+    </div>
+
+    <div class="cards-container">
+        <div class="card">
+            <div class="card-title">Near-Miss 事件总数</div>
+            <div class="card-value">264</div>
+            <div class="card-sub">涉及 5 台设备</div>
+        </div>
+        <div class="card">
+            <div class="card-title">严重事件</div>
+            <div class="card-value critical">0</div>
+            <div class="card-sub">需要立即处理</div>
+        </div>
+        <div class="card">
+            <div class="card-title">警告事件</div>
+            <div class="card-value warning">264</div>
+            <div class="card-sub">需要关注</div>
+        </div>
+        <div class="card">
+            <div class="card-title">提示事件</div>
+            <div class="card-value info">0</div>
+            <div class="card-sub">建议复查</div>
+        </div>
+    </div>
+
+    <div class="main-content">
+        <div class="panel">
+            <div class="panel-title">严重程度分布</div>
+            <div class="chart-container">
+                <canvas id="severityChart"></canvas>
+            </div>
+            <div class="severity-legend">
+                <div class="legend-item"><span class="legend-dot critical"></span>严重 (0)</div>
+                <div class="legend-item"><span class="legend-dot warning"></span>警告 (264)</div>
+                <div class="legend-item"><span class="legend-dot info"></span>提示 (0)</div>
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="panel-title">设备风险排名</div>
+            
+            <ul class="risk-ranking">
+                
+                <li class="risk-item">
+                    <span class="risk-rank rank-1">
+                        1
+                    </span>
+                    <div class="risk-info">
+                        <div class="risk-device">麻醉机 Aeon7700</div>
+                        <div class="risk-type">ANESTHESIA_001</div>
+                    </div>
+                    <span class="risk-score">269.1000000000002</span>
+                </li>
+                
+                <li class="risk-item">
+                    <span class="risk-rank rank-2">
+                        2
+                    </span>
+                    <div class="risk-info">
+                        <div class="risk-device">呼吸机 SV-300</div>
+                        <div class="risk-type">VENTILATOR_001</div>
+                    </div>
+                    <span class="risk-score">246.0</span>
+                </li>
+                
+                <li class="risk-item">
+                    <span class="risk-rank rank-3">
+                        3
+                    </span>
+                    <div class="risk-info">
+                        <div class="risk-device">病人监护仪 PM-9000</div>
+                        <div class="risk-type">MONITOR_001</div>
+                    </div>
+                    <span class="risk-score">151.19999999999987</span>
+                </li>
+                
+                <li class="risk-item">
+                    <span class="risk-rank rank-other">
+                        4
+                    </span>
+                    <div class="risk-info">
+                        <div class="risk-device">心电图机 ECG-2350</div>
+                        <div class="risk-type">ECG_001</div>
+                    </div>
+                    <span class="risk-score">124.0</span>
+                </li>
+                
+                <li class="risk-item">
+                    <span class="risk-rank rank-other">
+                        5
+                    </span>
+                    <div class="risk-info">
+                        <div class="risk-device">输液泵 CP-660</div>
+                        <div class="risk-type">INFUSION_001</div>
+                    </div>
+                    <span class="risk-score">100.0</span>
+                </li>
+                
+            </ul>
+            
+        </div>
+    </div>
+
+    <div class="panel">
+        <div class="panel-title">最近 Near-Miss 事件时间线</div>
+        
+        <div class="timeline">
+            
+            <div class="timeline-item">
+                <span class="timeline-severity WARNING"></span>
+                <div class="timeline-content">
+                    <div class="timeline-header">
+                        <span class="timeline-device">心电图机 ECG-2350</span>
+                        <span class="timeline-time">2026-04-26 01:02</span>
+                    </div>
+                    <div class="timeline-desc">在过去24小时内，设备告警次数达75次（阈值：10）</div>
+                    <span class="timeline-type">ALERT_FREQUENCY</span>
+                </div>
+            </div>
+            
+            <div class="timeline-item">
+                <span class="timeline-severity WARNING"></span>
+                <div class="timeline-content">
+                    <div class="timeline-header">
+                        <span class="timeline-device">心电图机 ECG-2350</span>
+                        <span class="timeline-time">2026-04-26 01:02</span>
+                    </div>
+                    <div class="timeline-desc">短时间窗口内出现6种不同错误码，可能指示系统性故障前兆：E001, E002, E003, E004, E005, E006</div>
+                    <span class="timeline-type">ERROR_CODE_CLUSTER</span>
+                </div>
+            </div>
+            
+            <div class="timeline-item">
+                <span class="timeline-severity WARNING"></span>
+                <div class="timeline-content">
+                    <div class="timeline-header">
+                        <span class="timeline-device">心电图机 ECG-2350</span>
+                        <span class="timeline-time">2026-04-26 00:49</span>
+                    </div>
+                    <div class="timeline-desc">在过去24小时内，设备告警次数达73次（阈值：10）</div>
+                    <span class="timeline-type">ALERT_FREQUENCY</span>
+                </div>
+            </div>
+            
+            <div class="timeline-item">
+                <span class="timeline-severity WARNING"></span>
+                <div class="timeline-content">
+                    <div class="timeline-header">
+                        <span class="timeline-device">心电图机 ECG-2350</span>
+                        <span class="timeline-time">2026-04-26 00:49</span>
+                    </div>
+                    <div class="timeline-desc">短时间窗口内出现6种不同错误码，可能指示系统性故障前兆：E001, E002, E003, E004, E005, E006</div>
+                    <span class="timeline-type">ERROR_CODE_CLUSTER</span>
+                </div>
+            </div>
+            
+            <div class="timeline-item">
+                <span class="timeline-severity WARNING"></span>
+                <div class="timeline-content">
+                    <div class="timeline-header">
+                        <span class="timeline-device">病人监护仪 PM-9000</span>
+                        <span class="timeline-time">2026-04-26 00:45</span>
+                    </div>
+                    <div class="timeline-desc">在过去24小时内，设备告警次数达322次（阈值：10）</div>
+                    <span class="timeline-type">ALERT_FREQUENCY</span>
+                </div>
+            </div>
+            
+            <div class="timeline-item">
+                <span class="timeline-severity WARNING"></span>
+                <div class="timeline-content">
+                    <div class="timeline-header">
+                        <span class="timeline-device">呼吸机 SV-300</span>
+                        <span class="timeline-time">2026-04-26 00:33</span>
+                    </div>
+                    <div class="timeline-desc">在过去24小时内，设备告警次数达65次（阈值：10）</div>
+                    <span class="timeline-type">ALERT_FREQUENCY</span>
+                </div>
+            </div>
+            
+            <div class="timeline-item">
+                <span class="timeline-severity WARNING"></span>
+                <div class="timeline-content">
+                    <div class="timeline-header">
+                        <span class="timeline-device">病人监护仪 PM-9000</span>
+                        <span class="timeline-time">2026-04-26 00:31</span>
+                    </div>
+                    <div class="timeline-desc">在过去24小时内，设备告警次数达309次（阈值：10）</div>
+                    <span class="timeline-type">ALERT_FREQUENCY</span>
+                </div>
+            </div>
+            
+            <div class="timeline-item">
+                <span class="timeline-severity WARNING"></span>
+                <div class="timeline-content">
+                    <div class="timeline-header">
+                        <span class="timeline-device">心电图机 ECG-2350</span>
+                        <span class="timeline-time">2026-04-26 00:24</span>
+                    </div>
+                    <div class="timeline-desc">在过去24小时内，设备告警次数达73次（阈值：10）</div>
+                    <span class="timeline-type">ALERT_FREQUENCY</span>
+                </div>
+            </div>
+            
+            <div class="timeline-item">
+                <span class="timeline-severity WARNING"></span>
+                <div class="timeline-content">
+                    <div class="timeline-header">
+                        <span class="timeline-device">心电图机 ECG-2350</span>
+                        <span class="timeline-time">2026-04-26 00:24</span>
+                    </div>
+                    <div class="timeline-desc">短时间窗口内出现6种不同错误码，可能指示系统性故障前兆：E001, E002, E003, E004, E005, E006</div>
+                    <span class="timeline-type">ERROR_CODE_CLUSTER</span>
+                </div>
+            </div>
+            
+            <div class="timeline-item">
+                <span class="timeline-severity WARNING"></span>
+                <div class="timeline-content">
+                    <div class="timeline-header">
+                        <span class="timeline-device">输液泵 CP-660</span>
+                        <span class="timeline-time">2026-04-26 00:24</span>
+                    </div>
+                    <div class="timeline-desc">在过去24小时内，设备告警次数达74次（阈值：10）</div>
+                    <span class="timeline-type">ALERT_FREQUENCY</span>
+                </div>
+            </div>
+            
+            <div class="timeline-item">
+                <span class="timeline-severity WARNING"></span>
+                <div class="timeline-content">
+                    <div class="timeline-header">
+                        <span class="timeline-device">输液泵 CP-660</span>
+                        <span class="timeline-time">2026-04-26 00:24</span>
+                    </div>
+                    <div class="timeline-desc">设备在短时间窗口内开关机9次，可能指示电源问题或人为干预（阈值：5次）</div>
+                    <span class="timeline-type">POWER_CYCLE_ANOMALY</span>
+                </div>
+            </div>
+            
+            <div class="timeline-item">
+                <span class="timeline-severity WARNING"></span>
+                <div class="timeline-content">
+                    <div class="timeline-header">
+                        <span class="timeline-device">呼吸机 SV-300</span>
+                        <span class="timeline-time">2026-04-26 00:21</span>
+                    </div>
+                    <div class="timeline-desc">在过去24小时内，设备告警次数达63次（阈值：10）</div>
+                    <span class="timeline-type">ALERT_FREQUENCY</span>
+                </div>
+            </div>
+            
+            <div class="timeline-item">
+                <span class="timeline-severity WARNING"></span>
+                <div class="timeline-content">
+                    <div class="timeline-header">
+                        <span class="timeline-device">病人监护仪 PM-9000</span>
+                        <span class="timeline-time">2026-04-26 00:19</span>
+                    </div>
+                    <div class="timeline-desc">在过去24小时内，设备告警次数达296次（阈值：10）</div>
+                    <span class="timeline-type">ALERT_FREQUENCY</span>
+                </div>
+            </div>
+            
+            <div class="timeline-item">
+                <span class="timeline-severity WARNING"></span>
+                <div class="timeline-content">
+                    <div class="timeline-header">
+                        <span class="timeline-device">呼吸机 SV-300</span>
+                        <span class="timeline-time">2026-04-26 00:10</span>
+                    </div>
+                    <div class="timeline-desc">在过去24小时内，设备告警次数达60次（阈值：10）</div>
+                    <span class="timeline-type">ALERT_FREQUENCY</span>
+                </div>
+            </div>
+            
+            <div class="timeline-item">
+                <span class="timeline-severity WARNING"></span>
+                <div class="timeline-content">
+                    <div class="timeline-header">
+                        <span class="timeline-device">病人监护仪 PM-9000</span>
+                        <span class="timeline-time">2026-04-26 00:08</span>
+                    </div>
+                    <div class="timeline-desc">在过去24小时内，设备告警次数达280次（阈值：10）</div>
+                    <span class="timeline-type">ALERT_FREQUENCY</span>
+                </div>
+            </div>
+            
+            <div class="timeline-item">
+                <span class="timeline-severity WARNING"></span>
+                <div class="timeline-content">
+                    <div class="timeline-header">
+                        <span class="timeline-device">心电图机 ECG-2350</span>
+                        <span class="timeline-time">2026-04-26 00:03</span>
+                    </div>
+                    <div class="timeline-desc">在过去24小时内，设备告警次数达70次（阈值：10）</div>
+                    <span class="timeline-type">ALERT_FREQUENCY</span>
+                </div>
+            </div>
+            
+            <div class="timeline-item">
+                <span class="timeline-severity WARNING"></span>
+                <div class="timeline-content">
+                    <div class="timeline-header">
+                        <span class="timeline-device">心电图机 ECG-2350</span>
+                        <span class="timeline-time">2026-04-26 00:03</span>
+                    </div>
+                    <div class="timeline-desc">短时间窗口内出现6种不同错误码，可能指示系统性故障前兆：E001, E002, E003, E004, E005, E006</div>
+                    <span class="timeline-type">ERROR_CODE_CLUSTER</span>
+                </div>
+            </div>
+            
+            <div class="timeline-item">
+                <span class="timeline-severity WARNING"></span>
+                <div class="timeline-content">
+                    <div class="timeline-header">
+                        <span class="timeline-device">呼吸机 SV-300</span>
+                        <span class="timeline-time">2026-04-25 23:57</span>
+                    </div>
+                    <div class="timeline-desc">在过去24小时内，设备告警次数达60次（阈值：10）</div>
+                    <span class="timeline-type">ALERT_FREQUENCY</span>
+                </div>
+            </div>
+            
+            <div class="timeline-item">
+                <span class="timeline-severity WARNING"></span>
+                <div class="timeline-content">
+                    <div class="timeline-header">
+                        <span class="timeline-device">输液泵 CP-660</span>
+                        <span class="timeline-time">2026-04-25 23:54</span>
+                    </div>
+                    <div class="timeline-desc">在过去24小时内，设备告警次数达73次（阈值：10）</div>
+                    <span class="timeline-type">ALERT_FREQUENCY</span>
+                </div>
+            </div>
+            
+            <div class="timeline-item">
+                <span class="timeline-severity WARNING"></span>
+                <div class="timeline-content">
+                    <div class="timeline-header">
+                        <span class="timeline-device">输液泵 CP-660</span>
+                        <span class="timeline-time">2026-04-25 23:54</span>
+                    </div>
+                    <div class="timeline-desc">设备在短时间窗口内开关机8次，可能指示电源问题或人为干预（阈值：5次）</div>
+                    <span class="timeline-type">POWER_CYCLE_ANOMALY</span>
+                </div>
+            </div>
+            
+        </div>
+        
+    </div>
+
+    <div class="footer">
+        设备 Near-Miss 自述报告系统 — 守护医疗设备安全
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const severityData = {
+                labels: ['严重', '警告', '提示'],
+                datasets: [{
+                    data: [
+                        0,
+                        264,
+                        0
+                    ],
+                    backgroundColor: [
+                        '#dc3545',
+                        '#fd7e14',
+                        '#17a2b8'
+                    ],
+                    borderWidth: 0,
+                    hoverOffset: 8
+                }]
+            };
+
+            const typeData = {
+                labels: [
+                    
+                    'ALERT_FREQUENCY',
+                    
+                    'COMPONENT_WEAR',
+                    
+                    'ENVIRONMENT_ANOMALY',
+                    
+                    'POWER_CYCLE_ANOMALY',
+                    
+                    'ERROR_CODE_CLUSTER'
+                    
+                ],
+                datasets: [{
+                    data: [
+                        
+                        214,
+                        
+                        0,
+                        
+                        25,
+                        
+                        7,
+                        
+                        18
+                        
+                    ],
+                    backgroundColor: [
+                        '#dc3545',
+                        '#fd7e14',
+                        '#17a2b8',
+                        '#6f42c1',
+                        '#20c997'
+                    ],
+                    borderWidth: 0,
+                    hoverOffset: 8
+                }]
+            };
+
+            const chartOptions = {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        display: false
+                    },
+                    tooltip: {
+                        backgroundColor: 'rgba(0, 0, 0, 0.8)',
+                        padding: 12,
+                        titleFont: { size: 14 },
+                        bodyFont: { size: 13 },
+                        cornerRadius: 8
+                    }
+                }
+            };
+
+            const severityCtx = document.getElementById('severityChart');
+            if (severityCtx) {
+                new Chart(severityCtx, {
+                    type: 'doughnut',
+                    data: severityData,
+                    options: {
+                        ...chartOptions,
+                        cutout: '60%',
+                        plugins: {
+                            ...chartOptions.plugins,
+                            tooltip: {
+                                ...chartOptions.plugins.tooltip,
+                                callbacks: {
+                                    label: function(context) {
+                                        const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                                        const value = context.raw;
+                                        const percentage = total > 0 ? ((value / total) * 100).toFixed(1) : 0;
+                                        return `${value} 次 (${percentage}%)`;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+        });
+    </script>
+</body>
+</html>
